@@ -9,19 +9,40 @@ use axum::{
 use axum_extra::extract::cookie::CookieJar;
 use maud::{html, Markup};
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+
+fn is_orlikfy_player(name: &str) -> bool {
+    name.ends_with(" (Orlikfy)")
+}
+
+fn last_match_player_ids(matches_chrono: &[&Match]) -> HashSet<i32> {
+    matches_chrono
+        .last()
+        .map(|m| {
+            m.team_a
+                .iter()
+                .chain(m.team_b.iter())
+                .copied()
+                .collect::<HashSet<_>>()
+        })
+        .unwrap_or_default()
+}
 
 /// Build Elo timeline from matches for each player
 fn build_elo_timeline(matches: &[Match], players: &[Player]) -> serde_json::Value {
     // Matches are ordered newest first, reverse for chronological
     let matches_chrono: Vec<_> = matches.iter().rev().collect();
+    let labels: Vec<String> = matches_chrono
+        .iter()
+        .map(|m| m.played_at.format("%Y-%m-%d").to_string())
+        .collect();
+    let last_match_player_ids = last_match_player_ids(&matches_chrono);
+    let player_ids: HashSet<i32> = players.iter().map(|p| p.id).collect();
 
-    // Build ID → name map
-    let id_to_name: HashMap<i32, &str> = players.iter().map(|p| (p.id, p.name.as_str())).collect();
-
-    // Track Elo for each player over time (keyed by name for chart display)
-    let mut player_history: HashMap<String, Vec<(String, f32)>> = HashMap::new();
+    // Track Elo points per player, aligned to the global match-date label list.
+    // Key by player ID so chart data remains stable even if names collide.
+    let mut player_history: HashMap<i32, Vec<Option<f32>>> = HashMap::new();
 
     // Calculate starting Elo for each player by working backwards
     let mut starting_elo: HashMap<i32, f32> = players.iter().map(|p| (p.id, p.elo)).collect();
@@ -38,11 +59,7 @@ fn build_elo_timeline(matches: &[Match], players: &[Player]) -> serde_json::Valu
         }
     }
 
-    // Now build timeline chronologically
-    let mut current_elo = starting_elo.clone();
-
-    for m in &matches_chrono {
-        let date = m.played_at.format("%Y-%m-%d").to_string();
+    for (match_index, m) in matches_chrono.iter().enumerate() {
         let snapshot: HashMap<i32, EloSnapshot> =
             serde_json::from_value(m.elo_snapshot.clone()).unwrap_or_default();
 
@@ -50,12 +67,11 @@ fn build_elo_timeline(matches: &[Match], players: &[Player]) -> serde_json::Valu
         for (player_id, change) in &snapshot {
             let effective_delta = change.delta * change.participation;
             let new_elo = change.before + effective_delta;
-            current_elo.insert(*player_id, new_elo);
-            if let Some(name) = id_to_name.get(player_id) {
-                player_history
-                    .entry((*name).to_string())
-                    .or_default()
-                    .push((date.clone(), new_elo));
+            if player_ids.contains(player_id) {
+                let history = player_history
+                    .entry(*player_id)
+                    .or_insert_with(|| vec![None; labels.len()]);
+                history[match_index] = Some(new_elo);
             }
         }
     }
@@ -69,20 +85,26 @@ fn build_elo_timeline(matches: &[Match], players: &[Player]) -> serde_json::Valu
     ];
 
     for (i, player) in players.iter().enumerate() {
-        if let Some(history) = player_history.get(&player.name) {
+        if let Some(history) = player_history.get(&player.id) {
             let color = colors[i % colors.len()];
             datasets.push(json!({
                 "label": player.name,
-                "data": history.iter().map(|(date, elo)| json!({ "x": date, "y": elo })).collect::<Vec<_>>(),
+                "data": history,
                 "borderColor": color,
                 "backgroundColor": color,
                 "fill": false,
+                "hiddenByDefaultOrlikfy": is_orlikfy_player(&player.name) && !last_match_player_ids.contains(&player.id),
+                "inLastMatch": last_match_player_ids.contains(&player.id),
+                "spanGaps": true,
                 "tension": 0.1
             }));
         }
     }
 
-    json!({ "datasets": datasets })
+    json!({
+        "labels": labels,
+        "datasets": datasets,
+    })
 }
 
 /// History page - match history
@@ -110,15 +132,42 @@ pub async fn page(State(state): State<Arc<AppState>>, jar: CookieJar) -> impl In
             div class="chart-container" {
                 canvas id="elo-chart" {}
             }
+            div style="display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 0.5rem; margin-bottom: 1rem;" {
+                label style="display: inline-flex; align-items: center; gap: 0.5rem; margin: 0;" {
+                    input id="toggle-last-match-only" type="checkbox" checked;
+                    "Only show last match players"
+                }
+                label style="display: inline-flex; align-items: center; gap: 0.5rem; margin: 0;" {
+                    input id="toggle-old-orlikfy" type="checkbox";
+                    "Show older Orlikfy players"
+                }
+            }
 
             script src="https://cdn.jsdelivr.net/npm/chart.js" {}
             script {
                 (maud::PreEscaped(format!(r#"
-                    const chartData = {chart_data};
+                    const fullChartData = {chart_data};
+                    function visibleDatasets(showOlderOrlikfy, lastMatchOnly) {{
+                        return fullChartData.datasets.filter(dataset => {{
+                            if (!showOlderOrlikfy && dataset.hiddenByDefaultOrlikfy) {{
+                                return false;
+                            }}
+                            if (lastMatchOnly && !dataset.inLastMatch) {{
+                                return false;
+                            }}
+                            return true;
+                        }});
+                    }}
+
                     const ctx = document.getElementById('elo-chart').getContext('2d');
-                    new Chart(ctx, {{
+                    const oldOrlikfyToggle = document.getElementById('toggle-old-orlikfy');
+                    const lastMatchOnlyToggle = document.getElementById('toggle-last-match-only');
+                    const chart = new Chart(ctx, {{
                         type: 'line',
-                        data: chartData,
+                        data: {{
+                            labels: fullChartData.labels,
+                            datasets: visibleDatasets(false, true),
+                        }},
                         options: {{
                             responsive: true,
                             maintainAspectRatio: false,
@@ -164,6 +213,17 @@ pub async fn page(State(state): State<Arc<AppState>>, jar: CookieJar) -> impl In
                             }}
                         }}
                     }});
+
+                    function updateDatasetVisibility() {{
+                        chart.data.datasets = visibleDatasets(
+                            oldOrlikfyToggle.checked,
+                            lastMatchOnlyToggle.checked,
+                        );
+                        chart.update();
+                    }}
+
+                    oldOrlikfyToggle.addEventListener('change', updateDatasetVisibility);
+                    lastMatchOnlyToggle.addEventListener('change', updateDatasetVisibility);
                 "#, chart_data = chart_data_json)))
             }
 
@@ -247,5 +307,143 @@ fn render_match(m: &Match, player_names: &HashMap<i32, String>) -> Markup {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_elo_timeline;
+    use crate::models::{Match, Player};
+    use chrono::{NaiveDate, Utc};
+    use serde_json::json;
+
+    #[test]
+    fn old_orlikfy_players_are_hidden_by_default() {
+        let players = vec![
+            Player {
+                id: 1,
+                name: "Alice (Orlikfy)".to_string(),
+                elo: 1220.0,
+                tags: String::new(),
+                matches_played: 1,
+                created_at: Utc::now(),
+            },
+            Player {
+                id: 2,
+                name: "Bob (Orlikfy)".to_string(),
+                elo: 1210.0,
+                tags: String::new(),
+                matches_played: 2,
+                created_at: Utc::now(),
+            },
+        ];
+
+        let matches = vec![
+            Match {
+                id: 2,
+                played_at: NaiveDate::from_ymd_opt(2026, 1, 14).unwrap(),
+                team_a: vec![2],
+                team_b: vec![],
+                score_a: 1,
+                score_b: 0,
+                elo_snapshot: json!({
+                    "2": {"before": 1200.0, "delta": 10.0},
+                }),
+                created_at: Utc::now(),
+            },
+            Match {
+                id: 1,
+                played_at: NaiveDate::from_ymd_opt(2025, 12, 17).unwrap(),
+                team_a: vec![1, 2],
+                team_b: vec![],
+                score_a: 1,
+                score_b: 0,
+                elo_snapshot: json!({
+                    "1": {"before": 1200.0, "delta": 20.0},
+                    "2": {"before": 1200.0, "delta": 0.0},
+                }),
+                created_at: Utc::now(),
+            },
+        ];
+
+        let chart = build_elo_timeline(&matches, &players);
+        let datasets = chart["datasets"].as_array().unwrap();
+
+        let alice = datasets
+            .iter()
+            .find(|d| d["label"] == "Alice (Orlikfy)")
+            .unwrap();
+        let bob = datasets
+            .iter()
+            .find(|d| d["label"] == "Bob (Orlikfy)")
+            .unwrap();
+
+        assert_eq!(alice["hiddenByDefaultOrlikfy"], json!(true));
+        assert_eq!(bob["hiddenByDefaultOrlikfy"], json!(false));
+        assert_eq!(alice["inLastMatch"], json!(false));
+        assert_eq!(bob["inLastMatch"], json!(true));
+    }
+
+    #[test]
+    fn chart_uses_global_chronological_labels() {
+        let players = vec![
+            Player {
+                id: 1,
+                name: "Alice".to_string(),
+                elo: 1220.0,
+                tags: String::new(),
+                matches_played: 1,
+                created_at: Utc::now(),
+            },
+            Player {
+                id: 2,
+                name: "Bob".to_string(),
+                elo: 1210.0,
+                tags: String::new(),
+                matches_played: 2,
+                created_at: Utc::now(),
+            },
+        ];
+
+        // Newest-first, matching db::get_all_matches.
+        let matches = vec![
+            Match {
+                id: 2,
+                played_at: NaiveDate::from_ymd_opt(2026, 1, 14).unwrap(),
+                team_a: vec![1, 2],
+                team_b: vec![],
+                score_a: 1,
+                score_b: 0,
+                elo_snapshot: json!({
+                    "2": {"before": 1200.0, "delta": 10.0},
+                }),
+                created_at: Utc::now(),
+            },
+            Match {
+                id: 1,
+                played_at: NaiveDate::from_ymd_opt(2025, 12, 17).unwrap(),
+                team_a: vec![2],
+                team_b: vec![],
+                score_a: 1,
+                score_b: 0,
+                elo_snapshot: json!({
+                    "1": {"before": 1200.0, "delta": 20.0},
+                    "2": {"before": 1200.0, "delta": 0.0},
+                }),
+                created_at: Utc::now(),
+            },
+        ];
+
+        let chart = build_elo_timeline(&matches, &players);
+
+        assert_eq!(
+            chart["labels"],
+            json!(["2025-12-17", "2026-01-14"]),
+            "labels should stay globally chronological"
+        );
+
+        let datasets = chart["datasets"].as_array().unwrap();
+        let alice = datasets.iter().find(|d| d["label"] == "Alice").unwrap();
+        assert_eq!(alice["data"], json!([1220.0, null]));
     }
 }

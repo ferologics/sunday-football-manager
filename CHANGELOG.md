@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.3
+
+### Fixed
+
+- Elo history chart now uses globally chronological match dates, fixing lines that could double back or appear duplicated
+
+### Changed
+
+- `(Orlikfy)` players are hidden by default in the Elo chart unless they appeared in the most recent match
+
 ## 0.4.2
 
 ### Fixed
