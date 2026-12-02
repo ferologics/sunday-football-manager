@@ -46,6 +46,16 @@ pub fn base(title: &str, current_page: &str, auth: &AuthState, content: Markup) 
                     .kind-badge { font-size: 0.75rem; color: var(--pico-muted-color); border: 1px solid var(--pico-muted-border-color); border-radius: 4px; padding: 0 0.35rem; margin-left: 0.4rem; }
                     .edit-row input[type=text], .edit-row select { min-width: 9rem; margin-bottom: 0.25rem; padding: 0.4rem 0.6rem; height: auto; }
                     .error { color: var(--pico-del-color); }
+                    .hide-guests label:has(input[data-kind=guest]:not(:checked)) { display: none; }
+                    .checkin-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 1rem; }
+                    .signup-lines { padding: 0; }
+                    .signup-lines li { list-style: none; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--pico-muted-border-color); }
+                    .signup-text { color: var(--pico-muted-color); }
+                    .signup-guess-row { background: var(--pico-mark-background-color); }
+                    .signup-missing { color: var(--pico-del-color); }
+                    .signup-add { display: inline; margin: 0; }
+                    .signup-lines select, .signup-lines button { display: inline-block; width: auto; max-width: calc(100% - 0.5rem); margin: 0 0 0 0.5rem; padding: 0.2rem 0.5rem; height: auto; font-size: 0.875rem; }
+                    .signup-lines select { padding-right: 2rem; }
                     .row-actions { display: flex; gap: 0.5rem; }
                     .header-row { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; margin-bottom: 1rem; }
                     @media (min-width: 768px) { .header-row { flex-direction: row; justify-content: space-between; align-items: center; gap: 1rem; } }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+### Added
+
+- **Paste the sign-up list**: On the Teams page, paste the group chat's sign-up list and the app checks in the players it names, unchecking everyone else. Lines match by full name, first name plus surname initial ("Mateusz S"), or first name alone (whoever played the most of the last 20 matches, highlighted as a guess you can change). Names not on the roster can be added as guests or regulars, or covered by a placeholder; past 14 players, the rest are reserves
+- **Hide guests**: The check-in list hides guests unless they're checked; "Show guests" shows them all
+
 ## 0.5.0
 
 ### Added

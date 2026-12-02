@@ -13,11 +13,26 @@ A web app for organizing pickup football games. Balances teams fairly and tracks
 
 ## How It Works
 
-1. **Before the game**: Check in who's playing today
+1. **Before the game**: Paste the group chat's sign-up list to check in who's playing today
 2. **Team generation**: The app splits players into two balanced teams
 3. **After the game**: Enter the score, and everyone's rating updates
 
 ## Features
+
+### Sign-up List
+
+On the Teams page, paste the sign-up list from the group chat (one player per line, numbered or not). The app checks in the players it names and unchecks everyone else. Each line matches, in order:
+
+1. A player with the same name ("Adrian Bielak", "Kuba")
+2. First name plus the start of the surname ("Mateusz S" → Mateusz Siudek)
+3. First name alone ("Mateusz")
+4. A one-word roster name the line starts with ("Filip Madej" → Filip)
+
+When several players fit a line, the app picks the one who played the most of the last 20 matches, then the most games overall (regulars write only their first name). It highlights the line as a guess, with a dropdown to pick someone else or "not playing". Rule 4 is always a guess, since the surname isn't checked.
+
+Case, Polish diacritics, and notes in parentheses don't matter. In a numbered list, lines without a number (like the sender's name) are skipped. Names not on the roster can be added to it, as a guest by default or as a regular (without notes like "(Orlikfy)"), or covered by a placeholder. Only the first 14 players are checked; the rest show as reserves.
+
+The check-in list hides guests unless they're checked; turn on "Show guests" to see them all.
 
 ### Player Roles
 
@@ -142,6 +157,7 @@ Deployed on Render with Docker. Set these env vars:
 src/
 ├── main.rs       # Entry point, router
 ├── db.rs         # Database queries
+├── signup.rs     # Sign-up list matching
 ├── models.rs     # Data structures
 ├── balance.rs    # Team balancing algorithm
 ├── elo.rs        # Elo calculations

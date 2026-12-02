@@ -3,6 +3,7 @@ mod balance;
 mod db;
 mod elo;
 mod models;
+mod signup;
 mod views;
 
 use axum::{
@@ -88,6 +89,12 @@ async fn main() {
         .route("/api/generate", post(views::match_day::generate_teams))
         .route("/api/shuffle", post(views::match_day::shuffle_teams))
         .route("/api/teams", get(views::match_day::view_teams))
+        // API - Sign-up list
+        .route("/api/signup", post(views::match_day::match_signup_list))
+        .route(
+            "/api/signup/player",
+            post(views::match_day::add_signup_player),
+        )
         // API - Record
         .route("/api/record", post(views::record::submit_result))
         .layer(TraceLayer::new_for_http())

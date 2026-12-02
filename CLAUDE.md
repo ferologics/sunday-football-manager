@@ -32,6 +32,7 @@ Rust web app using Axum, hosted on Render.com with Neon PostgreSQL.
 - `src/db.rs` - Database queries
 - `src/balance.rs` - Team balancing algorithm
 - `src/elo.rs` - Elo calculations
+- `src/signup.rs` - Matches a pasted sign-up list to players (Teams page)
 - `src/views/` - Maud HTML templates for each page
 
 **Environment:**

@@ -1,7 +1,8 @@
 use crate::auth::is_authenticated;
 use crate::balance::balance_teams;
 use crate::elo::average_elo;
-use crate::models::{Player, Tag, TeamSplit};
+use crate::models::{NewPlayer, Player, PlayerKind, Tag, TeamSplit};
+use crate::signup::{self, Resolution, SignupLine};
 use crate::views::layout::{base, render_tags, AuthState};
 use crate::{db, AppState};
 use axum::{
@@ -11,6 +12,7 @@ use axum::{
 use axum_extra::extract::{cookie::CookieJar, Form};
 use maud::{html, Markup, PreEscaped};
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Team Generator page - check-in and team generation
@@ -29,18 +31,29 @@ pub async fn page(State(state): State<Arc<AppState>>, jar: CookieJar) -> impl In
         @if players.is_empty() {
             p { "No players in database. Add players in the Roster page." }
         } @else {
+            details open {
+                summary { "Paste the sign-up list" }
+                form hx-post="/api/signup" hx-target="#signup-report" hx-indicator="#signup-spinner" {
+                    textarea name="list" rows="5" required placeholder="1. Michał\n2. Mateusz S\n3. Kuba" {}
+                    button type="submit" class="secondary" {
+                        "Match players"
+                        span id="signup-spinner" class="htmx-indicator spinner" {}
+                    }
+                }
+                div id="signup-report" {}
+            }
             form id="checkin-form" {
-                p { "Select players for today's match: " span id="player-count" class="secondary" { "0 / 14" } }
-                div class="checkbox-grid" {
+                div class="checkin-header" {
+                    p { "Select players for today's match: " span id="player-count" class="secondary" { "0 / 14" } }
+                    label {
+                        input id="show-guests" type="checkbox" role="switch";
+                        "Show guests"
+                    }
+                }
+                // Unchecked guests stay hidden until "Show guests" is on
+                div id="checkin-grid" class="checkbox-grid hide-guests" {
                     @for player in &players {
-                        label {
-                            input
-                                type="checkbox"
-                                name="player_ids"
-                                value=(player.id)
-                                class="player-checkbox";
-                            (player.name)
-                        }
+                        (checkin_checkbox(player, false))
                     }
                 }
 
@@ -82,7 +95,8 @@ pub async fn page(State(state): State<Arc<AppState>>, jar: CookieJar) -> impl In
                 const MAX_PLAYERS = 14;
                 const buttons = document.querySelectorAll('#checkin-form button[type="submit"]');
                 const counter = document.getElementById('player-count');
-                const checkboxes = document.querySelectorAll('.player-checkbox');
+                // Queried each time: adding a guest from the sign-up list adds a checkbox
+                const playerCheckboxes = () => document.querySelectorAll('.player-checkbox');
 
                 function updateState() {
                     const checked = document.querySelectorAll('.player-checkbox:checked').length;
@@ -91,17 +105,47 @@ pub async fn page(State(state): State<Arc<AppState>>, jar: CookieJar) -> impl In
                     // Enable buttons when at least 2 players selected (minimum for teams)
                     buttons.forEach(btn => btn.disabled = checked < 2);
                     // Disable unchecked boxes when at max
-                    checkboxes.forEach(cb => {
+                    playerCheckboxes().forEach(cb => {
                         if (!cb.checked) cb.disabled = checked >= MAX_PLAYERS;
                     });
+                }
+
+                function setChecked(id, checked) {
+                    const cb = document.querySelector('.player-checkbox[value="' + id + '"]');
+                    if (cb) cb.checked = checked;
                 }
 
                 // Initial state
                 updateState();
 
-                // Listen for changes
-                checkboxes.forEach(cb => {
-                    cb.addEventListener('change', updateState);
+                document.addEventListener('change', (e) => {
+                    const el = e.target;
+                    // A guessed sign-up line changed: swap the checked player ("" = not playing)
+                    if (el.classList.contains('signup-guess')) {
+                        if (el.dataset.current) setChecked(el.dataset.current, false);
+                        if (el.value) setChecked(el.value, true);
+                        el.dataset.current = el.value;
+                    }
+                    if (el.id === 'show-guests') {
+                        document.getElementById('checkin-grid').classList.toggle('hide-guests', !el.checked);
+                    }
+                    updateState();
+                });
+
+                // A sign-up line nobody fits: check in a free placeholder instead
+                document.addEventListener('click', (e) => {
+                    const btn = e.target.closest('.use-placeholder');
+                    if (!btn) return;
+                    const free = document.querySelector('.player-checkbox[data-kind="placeholder"]:not(:checked)');
+                    if (!free) {
+                        btn.textContent = 'No free placeholder';
+                        btn.disabled = true;
+                        return;
+                    }
+                    free.checked = true;
+                    const li = btn.closest('li');
+                    li.textContent = li.querySelector('.signup-text').textContent + ' → ' + free.parentElement.textContent.trim();
+                    updateState();
                 });
 
                 // Parse comma-separated IDs (mirrors Rust parse_team_ids)
@@ -117,7 +161,7 @@ pub async fn page(State(state): State<Arc<AppState>>, jar: CookieJar) -> impl In
 
                 // Restore checkbox selection from team IDs
                 function restoreCheckboxes(teamIds) {
-                    checkboxes.forEach(cb => {
+                    playerCheckboxes().forEach(cb => {
                         if (teamIds.includes(parseInt(cb.value))) {
                             cb.checked = true;
                         }
@@ -152,8 +196,17 @@ pub async fn page(State(state): State<Arc<AppState>>, jar: CookieJar) -> impl In
                     if (teamIds) restoreCheckboxes(teamIds);
                 });
 
-                // After teams generated: update hash + localStorage
                 document.body.addEventListener('htmx:afterSwap', (e) => {
+                    // Sign-up list matched: check exactly the matched players
+                    if (e.detail.target.id === 'signup-report') {
+                        const report = e.detail.target.querySelector('[data-check-ids]');
+                        if (report) {
+                            const ids = JSON.parse(report.dataset.checkIds);
+                            playerCheckboxes().forEach(cb => cb.checked = ids.includes(parseInt(cb.value)));
+                            updateState();
+                        }
+                    }
+                    // After teams generated: update hash + localStorage
                     if (e.detail.target.id === 'teams-display') {
                         const result = e.detail.target.querySelector('[data-team-a]');
                         if (result) {
@@ -164,6 +217,9 @@ pub async fn page(State(state): State<Arc<AppState>>, jar: CookieJar) -> impl In
                         }
                     }
                 });
+
+                // A guest added from the sign-up list arrives as a new, checked checkbox
+                document.body.addEventListener('htmx:afterSettle', updateState);
 
                 // Copy link to clipboard
                 function copyTeamLink() {
@@ -183,6 +239,199 @@ pub async fn page(State(state): State<Arc<AppState>>, jar: CookieJar) -> impl In
     };
 
     Html(base("Team Generator", "match_day", &auth, content).into_string())
+}
+
+/// A check-in checkbox for a player
+fn checkin_checkbox(player: &Player, checked: bool) -> Markup {
+    html! {
+        label {
+            input
+                type="checkbox"
+                name="player_ids"
+                value=(player.id)
+                data-kind=(player.kind)
+                class="player-checkbox"
+                checked[checked];
+            (player.name)
+        }
+    }
+}
+
+/// Form data for matching a pasted sign-up list
+#[derive(Deserialize)]
+pub struct SignupForm {
+    list: String,
+}
+
+/// Match a pasted sign-up list to the roster (htmx endpoint)
+pub async fn match_signup_list(
+    State(state): State<Arc<AppState>>,
+    jar: CookieJar,
+    Form(form): Form<SignupForm>,
+) -> impl IntoResponse {
+    let players = match db::get_all_players(&state.db).await {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::error!("Failed to get players: {}", e);
+            return Html(
+                html! {
+                    p class="error" { "Failed to load players" }
+                }
+                .into_string(),
+            );
+        }
+    };
+
+    let recent_games = match db::recent_games(&state.db, signup::RECENT_MATCHES).await {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::error!("Failed to get recent games: {}", e);
+            return Html(
+                html! {
+                    p class="error" { "Failed to load recent matches" }
+                }
+                .into_string(),
+            );
+        }
+    };
+
+    let lines = signup::resolve(&form.list, &players, &recent_games);
+    let logged_in = is_authenticated(&jar, &state);
+    Html(render_signup_report(&lines, &players, logged_in).into_string())
+}
+
+/// How each sign-up line was matched; `data-check-ids` holds the players to check in
+fn render_signup_report(lines: &[SignupLine], players: &[Player], logged_in: bool) -> Markup {
+    let by_id: HashMap<i32, &Player> = players.iter().map(|p| (p.id, p)).collect();
+    let checked = signup::checked_ids(lines);
+    let checked_json = serde_json::to_string(&checked).unwrap_or_else(|_| "[]".to_string());
+    let guesses = lines
+        .iter()
+        .filter(|l| matches!(l.resolution, Resolution::Guess { .. }))
+        .count();
+    let unknown = lines
+        .iter()
+        .filter(|l| l.resolution == Resolution::Unknown)
+        .count();
+
+    html! {
+        div data-check-ids=(checked_json) {
+            p {
+                "Checked in " (checked.len()) " players."
+                @if guesses > 0 {
+                    " " strong { (guesses) " guessed" } ", highlighted below."
+                }
+                @if unknown > 0 {
+                    " " (unknown) " not on the roster."
+                }
+            }
+            ul class="signup-lines" {
+                @for line in lines {
+                    @match &line.resolution {
+                        Resolution::Sure(id) => {
+                            li {
+                                span class="signup-text" { (line.text) } " → " (by_id[id].name)
+                                @if !checked.contains(id) {
+                                    span class="secondary" { " (reserve)" }
+                                }
+                            }
+                        }
+                        Resolution::Guess { player_id, candidates } => {
+                            li class="signup-guess-row" {
+                                span class="signup-text" { (line.text) } " → "
+                                select class="signup-guess" data-current=(player_id) aria-label=(format!("Who is {}?", line.text)) {
+                                    @for id in candidates {
+                                        option value=(id) selected[id == player_id] {
+                                            (by_id[id].name) " (" (by_id[id].matches_played) " games)"
+                                        }
+                                    }
+                                    option value="" { "not playing" }
+                                }
+                                @if !checked.contains(player_id) {
+                                    span class="secondary" { " (reserve)" }
+                                }
+                            }
+                        }
+                        Resolution::Unknown => {
+                            li {
+                                span class="signup-text" { (line.text) } " → "
+                                span class="signup-missing" { "not on the roster" }
+                                form class="signup-add" hx-post="/api/signup/player" hx-target="closest li" hx-swap="outerHTML" {
+                                    input type="hidden" name="name" value=(line.text);
+                                    button type="submit" class="outline" disabled[!logged_in] { "Add as" }
+                                    select name="kind" aria-label="Kind" disabled[!logged_in] {
+                                        option value=(PlayerKind::Guest) selected { (PlayerKind::Guest) }
+                                        option value=(PlayerKind::Regular) { (PlayerKind::Regular) }
+                                    }
+                                }
+                                button type="button" class="outline secondary use-placeholder" {
+                                    "Use placeholder"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Form data for adding a sign-up name to the roster
+#[derive(Deserialize)]
+pub struct SignupPlayerForm {
+    name: String,
+    kind: PlayerKind,
+}
+
+/// Add a sign-up name nobody on the roster fits, checked in (htmx endpoint)
+pub async fn add_signup_player(
+    State(state): State<Arc<AppState>>,
+    jar: CookieJar,
+    Form(form): Form<SignupPlayerForm>,
+) -> impl IntoResponse {
+    if !is_authenticated(&jar, &state) {
+        return crate::auth::unauthorized().into_response();
+    }
+
+    // "Ma Her (Orlikfy)" joins as "Ma Her": where someone came from is the player's kind
+    let name = signup::without_notes(&form.name);
+    if name.is_empty() {
+        let markup = html! {
+            li {
+                span class="signup-text" { (form.name) } " → "
+                span class="signup-missing" { "no name to add" }
+            }
+        };
+        return Html(markup.into_string()).into_response();
+    }
+    let new_player = NewPlayer {
+        name,
+        elo: None,
+        tags: None,
+        kind: form.kind,
+    };
+
+    let markup = match db::create_player(&state.db, &new_player).await {
+        Ok(player) => html! {
+            li {
+                span class="signup-text" { (form.name) } " → " (player.name)
+                span class="kind-badge" { "new " (player.kind) }
+            }
+            div hx-swap-oob="beforeend:#checkin-grid" {
+                (checkin_checkbox(&player, true))
+            }
+        },
+        Err(e) => {
+            tracing::error!("Failed to add player: {}", e);
+            html! {
+                li {
+                    span class="signup-text" { (form.name) } " → "
+                    span class="signup-missing" { "couldn't add: name may already exist" }
+                }
+            }
+        }
+    };
+    Html(markup.into_string()).into_response()
 }
 
 /// Generate teams endpoint (htmx)

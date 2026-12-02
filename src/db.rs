@@ -1,5 +1,6 @@
 use crate::models::{Match, NewPlayer, Player, PlayerKind, ELO_DEFAULT};
 use sqlx::{Executor, PgPool, Postgres};
+use std::collections::HashMap;
 
 /// Get all players ordered by Elo (descending)
 pub async fn get_all_players(pool: &PgPool) -> Result<Vec<Player>, sqlx::Error> {
@@ -94,6 +95,21 @@ pub async fn delete_player(pool: &PgPool, id: i32) -> Result<bool, sqlx::Error> 
         .execute(pool)
         .await?;
     Ok(result.rows_affected() > 0)
+}
+
+/// How many of the last `last_n` matches each player played
+pub async fn recent_games(pool: &PgPool, last_n: i64) -> Result<HashMap<i32, i64>, sqlx::Error> {
+    let rows: Vec<(i32, i64)> = sqlx::query_as(
+        "SELECT player_id, count(*) FROM (
+             SELECT team_a || team_b AS ids FROM matches
+             ORDER BY played_at DESC, created_at DESC LIMIT $1
+         ) recent, unnest(recent.ids) AS player_id
+         GROUP BY player_id",
+    )
+    .bind(last_n)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 /// Get all matches ordered by date (most recent first)
