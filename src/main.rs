@@ -77,8 +77,13 @@ async fn main() {
         .route("/api/logout", post(auth::logout))
         // API - Players
         .route("/api/players", post(views::roster::create_player))
+        .route("/api/players/{id}", get(views::roster::player_row))
         .route("/api/players/{id}", put(views::roster::update_player))
         .route("/api/players/{id}", delete(views::roster::delete_player))
+        .route(
+            "/api/players/{id}/edit",
+            get(views::roster::edit_player_row),
+        )
         // API - Team Generator
         .route("/api/generate", post(views::match_day::generate_teams))
         .route("/api/shuffle", post(views::match_day::shuffle_teams))

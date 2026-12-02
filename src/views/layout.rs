@@ -41,6 +41,12 @@ pub fn base(title: &str, current_page: &str, auth: &AuthState, content: Markup) 
                     .elo-negative { color: var(--pico-del-color); }
                     .cost-breakdown { font-size: 0.875rem; color: var(--pico-muted-color); }
                     .checkbox-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.5rem; }
+                    .tag-checkboxes { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; }
+                    .tag-checkboxes label { margin: 0; white-space: nowrap; }
+                    .kind-badge { font-size: 0.75rem; color: var(--pico-muted-color); border: 1px solid var(--pico-muted-border-color); border-radius: 4px; padding: 0 0.35rem; margin-left: 0.4rem; }
+                    .edit-row input[type=text], .edit-row select { min-width: 9rem; margin-bottom: 0.25rem; padding: 0.4rem 0.6rem; height: auto; }
+                    .error { color: var(--pico-del-color); }
+                    .row-actions { display: flex; gap: 0.5rem; }
                     .header-row { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; margin-bottom: 1rem; }
                     @media (min-width: 768px) { .header-row { flex-direction: row; justify-content: space-between; align-items: center; gap: 1rem; } }
                     .auth-form, .auth-status { margin-left: auto; }

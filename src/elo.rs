@@ -1,4 +1,6 @@
-use crate::models::{EloSnapshot, Player, ELO_K_FACTOR, GD_MULTIPLIER_CAP, HANDICAP_PER_PLAYER};
+use crate::models::{
+    EloSnapshot, Player, PlayerKind, ELO_K_FACTOR, GD_MULTIPLIER_CAP, HANDICAP_PER_PLAYER,
+};
 use std::collections::HashMap;
 
 /// Calculate expected score for team A
@@ -25,6 +27,7 @@ pub fn average_elo(players: &[Player]) -> f32 {
 
 /// Calculate Elo changes for all players in a match
 /// participation: map of player ID -> participation (0.0 to 1.0), defaults to 1.0
+/// Placeholders count toward their team's average but their own delta is 0
 /// Returns a map of player ID -> EloSnapshot (before elo, delta, and participation)
 pub fn calculate_elo_changes(
     team_a: &[Player],
@@ -68,33 +71,25 @@ pub fn calculate_elo_changes(
     let delta_a = ELO_K_FACTOR * multiplier * (actual_a - expected_a);
     let delta_b = -delta_a; // Zero-sum
 
-    let mut changes = HashMap::new();
+    let players_with_delta = team_a
+        .iter()
+        .map(|p| (p, delta_a))
+        .chain(team_b.iter().map(|p| (p, delta_b)));
 
-    for p in team_a {
-        let player_participation = participation.get(&p.id).copied().unwrap_or(1.0);
-        changes.insert(
-            p.id,
-            EloSnapshot {
+    players_with_delta
+        .map(|(p, team_delta)| {
+            let delta = match p.kind {
+                PlayerKind::Placeholder => 0.0,
+                _ => team_delta,
+            };
+            let snapshot = EloSnapshot {
                 before: p.elo,
-                delta: delta_a,
-                participation: player_participation,
-            },
-        );
-    }
-
-    for p in team_b {
-        let player_participation = participation.get(&p.id).copied().unwrap_or(1.0);
-        changes.insert(
-            p.id,
-            EloSnapshot {
-                before: p.elo,
-                delta: delta_b,
-                participation: player_participation,
-            },
-        );
-    }
-
-    changes
+                delta,
+                participation: participation.get(&p.id).copied().unwrap_or(1.0),
+            };
+            (p.id, snapshot)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -108,6 +103,7 @@ mod tests {
             name: name.to_string(),
             elo,
             tags: String::new(),
+            kind: PlayerKind::Regular,
             matches_played: 0,
             created_at: Utc::now(),
         }
@@ -227,5 +223,25 @@ mod tests {
 
         // A1 (ID 1) should have 100% (default)
         assert_eq!(changes.get(&1).unwrap().participation, 1.0);
+    }
+
+    #[test]
+    fn test_placeholder_counts_toward_team_but_keeps_elo() {
+        let placeholder = Player {
+            kind: PlayerKind::Placeholder,
+            ..make_player(2, "Placeholder", 1200.0)
+        };
+        let team_a = vec![make_player(1, "A1", 1300.0), placeholder];
+        let team_b = vec![make_player(3, "B1", 1250.0), make_player(4, "B2", 1250.0)];
+        let participation = HashMap::new();
+
+        // Team A wins
+        let changes = calculate_elo_changes(&team_a, &team_b, 2, 1, &participation);
+
+        // Averages are equal (1250 vs 1250) only because the placeholder counts as 1200
+        let expected_delta = ELO_K_FACTOR * 0.5;
+        assert!((changes[&1].delta - expected_delta).abs() < 0.001);
+        assert_eq!(changes[&2].delta, 0.0);
+        assert!((changes[&3].delta + expected_delta).abs() < 0.001);
     }
 }

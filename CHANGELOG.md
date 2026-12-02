@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0
+
+### Added
+
+- **Edit players**: Roster rows have an Edit button to change a player's name, kind and tags without touching the database
+- **Player kinds**: Players are regulars, guests, or placeholders
+  - Guests replace the "(Orlikfy)" name suffix: existing "(Orlikfy)" players (any capitalisation) become guests and lose the suffix, unless the bare name is already taken
+  - Placeholders stand in for an unknown player: always 1200 Elo, never gain or lose Elo, and get no line in the Elo chart
+
+### Changed
+
+- The Elo chart's "Show older Orlikfy players" toggle is now "Show older guests"
+
 ## 0.4.3
 
 ### Fixed

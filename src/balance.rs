@@ -174,6 +174,7 @@ fn pick_split(best: Option<TeamSplit>, all: Vec<TeamSplit>, randomize: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::PlayerKind;
     use chrono::Utc;
 
     fn make_player(id: i32, name: &str, elo: f32, tags: &str) -> Player {
@@ -182,6 +183,7 @@ mod tests {
             name: name.to_string(),
             elo,
             tags: tags.to_string(),
+            kind: PlayerKind::Regular,
             matches_played: 0,
             created_at: Utc::now(),
         }

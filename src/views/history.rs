@@ -1,5 +1,5 @@
 use crate::auth::is_authenticated;
-use crate::models::{EloSnapshot, Match, Player};
+use crate::models::{EloSnapshot, Match, Player, PlayerKind};
 use crate::views::layout::{base, render_elo_delta, render_participation, AuthState};
 use crate::{db, AppState};
 use axum::{
@@ -11,10 +11,6 @@ use maud::{html, Markup};
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-
-fn is_orlikfy_player(name: &str) -> bool {
-    name.ends_with(" (Orlikfy)")
-}
 
 fn last_match_player_ids(matches_chrono: &[&Match]) -> HashSet<i32> {
     matches_chrono
@@ -84,8 +80,11 @@ fn build_elo_timeline(matches: &[Match], players: &[Player]) -> serde_json::Valu
         "#95a5a6", "#d63031", "#00b894", "#0984e3", "#6c5ce7", "#fd79a8",
     ];
 
-    for (i, player) in players.iter().enumerate() {
+    // Placeholders get no line: their Elo never changes
+    let charted = players.iter().filter(|p| p.kind != PlayerKind::Placeholder);
+    for (i, player) in charted.enumerate() {
         if let Some(history) = player_history.get(&player.id) {
+            let in_last_match = last_match_player_ids.contains(&player.id);
             let color = colors[i % colors.len()];
             datasets.push(json!({
                 "label": player.name,
@@ -93,8 +92,8 @@ fn build_elo_timeline(matches: &[Match], players: &[Player]) -> serde_json::Valu
                 "borderColor": color,
                 "backgroundColor": color,
                 "fill": false,
-                "hiddenByDefaultOrlikfy": is_orlikfy_player(&player.name) && !last_match_player_ids.contains(&player.id),
-                "inLastMatch": last_match_player_ids.contains(&player.id),
+                "hiddenByDefaultGuest": player.kind == PlayerKind::Guest && !in_last_match,
+                "inLastMatch": in_last_match,
                 "spanGaps": true,
                 "tension": 0.1
             }));
@@ -138,8 +137,8 @@ pub async fn page(State(state): State<Arc<AppState>>, jar: CookieJar) -> impl In
                     "Only show last match players"
                 }
                 label style="display: inline-flex; align-items: center; gap: 0.5rem; margin: 0;" {
-                    input id="toggle-old-orlikfy" type="checkbox";
-                    "Show older Orlikfy players"
+                    input id="toggle-old-guests" type="checkbox";
+                    "Show older guests"
                 }
             }
 
@@ -147,9 +146,9 @@ pub async fn page(State(state): State<Arc<AppState>>, jar: CookieJar) -> impl In
             script {
                 (maud::PreEscaped(format!(r#"
                     const fullChartData = {chart_data};
-                    function visibleDatasets(showOlderOrlikfy, lastMatchOnly) {{
+                    function visibleDatasets(showOlderGuests, lastMatchOnly) {{
                         return fullChartData.datasets.filter(dataset => {{
-                            if (!showOlderOrlikfy && dataset.hiddenByDefaultOrlikfy) {{
+                            if (!showOlderGuests && dataset.hiddenByDefaultGuest) {{
                                 return false;
                             }}
                             if (lastMatchOnly && !dataset.inLastMatch) {{
@@ -160,7 +159,7 @@ pub async fn page(State(state): State<Arc<AppState>>, jar: CookieJar) -> impl In
                     }}
 
                     const ctx = document.getElementById('elo-chart').getContext('2d');
-                    const oldOrlikfyToggle = document.getElementById('toggle-old-orlikfy');
+                    const oldGuestsToggle = document.getElementById('toggle-old-guests');
                     const lastMatchOnlyToggle = document.getElementById('toggle-last-match-only');
                     const chart = new Chart(ctx, {{
                         type: 'line',
@@ -216,13 +215,13 @@ pub async fn page(State(state): State<Arc<AppState>>, jar: CookieJar) -> impl In
 
                     function updateDatasetVisibility() {{
                         chart.data.datasets = visibleDatasets(
-                            oldOrlikfyToggle.checked,
+                            oldGuestsToggle.checked,
                             lastMatchOnlyToggle.checked,
                         );
                         chart.update();
                     }}
 
-                    oldOrlikfyToggle.addEventListener('change', updateDatasetVisibility);
+                    oldGuestsToggle.addEventListener('change', updateDatasetVisibility);
                     lastMatchOnlyToggle.addEventListener('change', updateDatasetVisibility);
                 "#, chart_data = chart_data_json)))
             }
@@ -313,27 +312,38 @@ fn render_match(m: &Match, player_names: &HashMap<i32, String>) -> Markup {
 #[cfg(test)]
 mod tests {
     use super::build_elo_timeline;
-    use crate::models::{Match, Player};
+    use crate::models::{Match, Player, PlayerKind};
     use chrono::{NaiveDate, Utc};
     use serde_json::json;
 
     #[test]
-    fn old_orlikfy_players_are_hidden_by_default() {
+    fn old_guests_are_hidden_and_placeholders_left_out() {
         let players = vec![
             Player {
                 id: 1,
-                name: "Alice (Orlikfy)".to_string(),
+                name: "Alice".to_string(),
                 elo: 1220.0,
                 tags: String::new(),
+                kind: PlayerKind::Guest,
                 matches_played: 1,
                 created_at: Utc::now(),
             },
             Player {
                 id: 2,
-                name: "Bob (Orlikfy)".to_string(),
+                name: "Bob".to_string(),
                 elo: 1210.0,
                 tags: String::new(),
+                kind: PlayerKind::Guest,
                 matches_played: 2,
+                created_at: Utc::now(),
+            },
+            Player {
+                id: 3,
+                name: "_Orlikfy".to_string(),
+                elo: 1200.0,
+                tags: String::new(),
+                kind: PlayerKind::Placeholder,
+                matches_played: 1,
                 created_at: Utc::now(),
             },
         ];
@@ -342,12 +352,13 @@ mod tests {
             Match {
                 id: 2,
                 played_at: NaiveDate::from_ymd_opt(2026, 1, 14).unwrap(),
-                team_a: vec![2],
+                team_a: vec![2, 3],
                 team_b: vec![],
                 score_a: 1,
                 score_b: 0,
                 elo_snapshot: json!({
                     "2": {"before": 1200.0, "delta": 10.0},
+                    "3": {"before": 1200.0, "delta": 0.0},
                 }),
                 created_at: Utc::now(),
             },
@@ -369,17 +380,12 @@ mod tests {
         let chart = build_elo_timeline(&matches, &players);
         let datasets = chart["datasets"].as_array().unwrap();
 
-        let alice = datasets
-            .iter()
-            .find(|d| d["label"] == "Alice (Orlikfy)")
-            .unwrap();
-        let bob = datasets
-            .iter()
-            .find(|d| d["label"] == "Bob (Orlikfy)")
-            .unwrap();
+        let alice = datasets.iter().find(|d| d["label"] == "Alice").unwrap();
+        let bob = datasets.iter().find(|d| d["label"] == "Bob").unwrap();
 
-        assert_eq!(alice["hiddenByDefaultOrlikfy"], json!(true));
-        assert_eq!(bob["hiddenByDefaultOrlikfy"], json!(false));
+        assert_eq!(datasets.len(), 2, "the placeholder gets no line");
+        assert_eq!(alice["hiddenByDefaultGuest"], json!(true));
+        assert_eq!(bob["hiddenByDefaultGuest"], json!(false));
         assert_eq!(alice["inLastMatch"], json!(false));
         assert_eq!(bob["inLastMatch"], json!(true));
     }
@@ -392,6 +398,7 @@ mod tests {
                 name: "Alice".to_string(),
                 elo: 1220.0,
                 tags: String::new(),
+                kind: PlayerKind::Regular,
                 matches_played: 1,
                 created_at: Utc::now(),
             },
@@ -400,6 +407,7 @@ mod tests {
                 name: "Bob".to_string(),
                 elo: 1210.0,
                 tags: String::new(),
+                kind: PlayerKind::Regular,
                 matches_played: 2,
                 created_at: Utc::now(),
             },

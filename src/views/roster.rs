@@ -1,5 +1,5 @@
 use crate::auth::is_authenticated;
-use crate::models::{NewPlayer, UpdatePlayer, TAG_WEIGHTS};
+use crate::models::{NewPlayer, Player, PlayerKind, Tag};
 use crate::views::layout::{base, render_tags, AuthState};
 use crate::{db, AppState};
 use axum::{
@@ -27,20 +27,12 @@ pub async fn page(State(state): State<Arc<AppState>>, jar: CookieJar) -> impl In
                 div class="grid" {
                     input type="text" name="name" placeholder="Player name" required disabled[!logged_in];
                     input type="number" name="elo" placeholder="Starting Elo" value="1200" min="800" max="2000" disabled[!logged_in];
+                    (kind_select(PlayerKind::Regular, !logged_in))
                 }
                 fieldset {
                     legend { "Tags" }
                     div class="checkbox-grid" {
-                        @for (tag, _) in TAG_WEIGHTS {
-                            label {
-                                input type="checkbox" name="tags" value=(tag) disabled[!logged_in];
-                                (tag)
-                            }
-                        }
-                        label {
-                            input type="checkbox" name="tags" value="GK" disabled[!logged_in];
-                            "GK"
-                        }
+                        (tag_checkboxes(&[], !logged_in))
                     }
                 }
                 button type="submit" disabled[!logged_in] hx-indicator="#add-spinner" {
@@ -65,8 +57,31 @@ pub async fn page(State(state): State<Arc<AppState>>, jar: CookieJar) -> impl In
     Html(base("Roster", "roster", &auth, content).into_string())
 }
 
+/// Dropdown of player kinds
+fn kind_select(selected: PlayerKind, disabled: bool) -> Markup {
+    html! {
+        select name="kind" aria-label="Kind" disabled[disabled] {
+            @for kind in PlayerKind::ALL {
+                option value=(kind) selected[kind == selected] { (kind) }
+            }
+        }
+    }
+}
+
+/// Checkbox per tag, checked for the tags in `selected`
+fn tag_checkboxes(selected: &[Tag], disabled: bool) -> Markup {
+    html! {
+        @for tag in Tag::ALL {
+            label {
+                input type="checkbox" name="tags" value=(tag) checked[selected.contains(&tag)] disabled[disabled];
+                (tag)
+            }
+        }
+    }
+}
+
 /// Render the player list (used for full page and htmx updates)
-fn render_player_list(players: &[crate::models::Player], logged_in: bool) -> Markup {
+fn render_player_list(players: &[Player], logged_in: bool) -> Markup {
     if players.is_empty() {
         return html! {
             p { "No players yet. Add your first player above!" }
@@ -87,27 +102,133 @@ fn render_player_list(players: &[crate::models::Player], logged_in: bool) -> Mar
                 }
                 tbody {
                     @for player in players {
-                        tr id=(format!("player-{}", player.id)) {
-                            td { (player.name) }
-                            td { (format!("{:.0}", player.elo)) }
-                            td { (render_tags(&player.tags)) }
-                            td { (player.matches_played) }
-                            td {
-                                button
-                                    class="secondary outline"
-                                    hx-delete=(format!("/api/players/{}", player.id))
-                                    hx-target="#player-list"
-                                    hx-swap="innerHTML"
-                                    hx-confirm=(format!("Delete {}?", player.name))
-                                    disabled[!logged_in]
-                                {
-                                    "Delete"
-                                }
-                            }
-                        }
+                        (render_player_row(player, logged_in))
                     }
                 }
             }
+        }
+    }
+}
+
+/// A roster row
+fn render_player_row(player: &Player, logged_in: bool) -> Markup {
+    html! {
+        tr id=(format!("player-{}", player.id)) {
+            td {
+                (player.name)
+                @if player.kind != PlayerKind::Regular {
+                    span class="kind-badge" { (player.kind) }
+                }
+            }
+            td { (format!("{:.0}", player.elo)) }
+            td { (render_tags(&player.tags)) }
+            td { (player.matches_played) }
+            td {
+                div class="row-actions" {
+                    button
+                        class="secondary outline"
+                        hx-get=(format!("/api/players/{}/edit", player.id))
+                        hx-target="closest tr"
+                        hx-swap="outerHTML"
+                        disabled[!logged_in]
+                    {
+                        "Edit"
+                    }
+                    button
+                        class="secondary outline"
+                        hx-delete=(format!("/api/players/{}", player.id))
+                        hx-target="#player-list"
+                        hx-swap="innerHTML"
+                        hx-confirm=(format!("Delete {}?", player.name))
+                        disabled[!logged_in]
+                    {
+                        "Delete"
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A roster row with the player's name, kind and tags editable
+fn render_player_edit_row(player: &Player, error: Option<&str>) -> Markup {
+    html! {
+        tr id=(format!("player-{}", player.id)) class="edit-row" {
+            td {
+                input type="text" name="name" value=(player.name) aria-label="Name";
+                (kind_select(player.kind, false))
+                @if let Some(error) = error {
+                    small class="error" { (error) }
+                }
+            }
+            td { (format!("{:.0}", player.elo)) }
+            td {
+                div class="tag-checkboxes" {
+                    (tag_checkboxes(&player.tags(), false))
+                }
+            }
+            td { (player.matches_played) }
+            td {
+                div class="row-actions" {
+                    button
+                        hx-put=(format!("/api/players/{}", player.id))
+                        hx-include="closest tr"
+                        hx-target="closest tr"
+                        hx-swap="outerHTML"
+                    {
+                        "Save"
+                    }
+                    button
+                        class="secondary outline"
+                        hx-get=(format!("/api/players/{}", player.id))
+                        hx-target="closest tr"
+                        hx-swap="outerHTML"
+                    {
+                        "Cancel"
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Player row (htmx endpoint, used to cancel editing)
+pub async fn player_row(
+    State(state): State<Arc<AppState>>,
+    jar: CookieJar,
+    Path(id): Path<i32>,
+) -> impl IntoResponse {
+    match db::get_player(&state.db, id).await {
+        Ok(Some(player)) => {
+            let logged_in = is_authenticated(&jar, &state);
+            Html(render_player_row(&player, logged_in).into_string()).into_response()
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Player not found").into_response(),
+        Err(e) => {
+            tracing::error!("Failed to load player: {}", e);
+            (StatusCode::INTERNAL_SERVER_ERROR, "Failed to load player").into_response()
+        }
+    }
+}
+
+/// Player row in editing mode (htmx endpoint)
+pub async fn edit_player_row(
+    State(state): State<Arc<AppState>>,
+    jar: CookieJar,
+    Path(id): Path<i32>,
+) -> impl IntoResponse {
+    if !is_authenticated(&jar, &state) {
+        return crate::auth::unauthorized().into_response();
+    }
+
+    match db::get_player(&state.db, id).await {
+        Ok(Some(player)) => {
+            Html(render_player_edit_row(&player, None).into_string()).into_response()
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Player not found").into_response(),
+        Err(e) => {
+            tracing::error!("Failed to load player: {}", e);
+            (StatusCode::INTERNAL_SERVER_ERROR, "Failed to load player").into_response()
         }
     }
 }
@@ -129,6 +250,7 @@ pub async fn create_player(
         name: form.name,
         elo: form.elo,
         tags: Some(tags),
+        kind: form.kind,
     };
 
     match db::create_player(&state.db, &new_player).await {
@@ -162,25 +284,68 @@ pub struct NewPlayerForm {
     name: String,
     elo: Option<f32>,
     tags: Option<Vec<String>>,
+    kind: PlayerKind,
 }
 
-/// Update a player (htmx endpoint)
+/// Form data for editing a player (no checked boxes = no tags)
+#[derive(serde::Deserialize)]
+pub struct EditPlayerForm {
+    name: String,
+    kind: PlayerKind,
+    tags: Option<Vec<String>>,
+}
+
+/// Update a player's name, kind and tags (htmx endpoint)
 pub async fn update_player(
     State(state): State<Arc<AppState>>,
     jar: CookieJar,
     Path(id): Path<i32>,
-    Form(form): Form<UpdatePlayer>,
+    Form(form): Form<EditPlayerForm>,
 ) -> impl IntoResponse {
     if !is_authenticated(&jar, &state) {
         return crate::auth::unauthorized().into_response();
     }
 
-    match db::update_player(&state.db, id, &form).await {
-        Ok(Some(_)) => {
-            let players = db::get_all_players(&state.db).await.unwrap_or_default();
-            Html(render_player_list(&players, true).into_string()).into_response()
+    let player = match db::get_player(&state.db, id).await {
+        Ok(Some(player)) => player,
+        Ok(None) => return (StatusCode::NOT_FOUND, "Player not found").into_response(),
+        Err(e) => {
+            tracing::error!("Failed to load player: {}", e);
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Failed to load player").into_response();
         }
+    };
+
+    // On a rejected edit, the row stays in editing mode with what was submitted
+    let submitted = Player {
+        name: form.name.trim().to_string(),
+        kind: form.kind,
+        tags: form.tags.unwrap_or_default().join(","),
+        ..player
+    };
+    let rejected =
+        |error| Html(render_player_edit_row(&submitted, Some(error)).into_string()).into_response();
+
+    if submitted.name.is_empty() {
+        return rejected("Name can't be empty");
+    }
+
+    match db::update_player(
+        &state.db,
+        id,
+        &submitted.name,
+        submitted.kind,
+        &submitted.tags,
+    )
+    .await
+    {
+        Ok(Some(player)) => Html(render_player_row(&player, true).into_string()).into_response(),
         Ok(None) => (StatusCode::NOT_FOUND, "Player not found").into_response(),
+        Err(e)
+            if e.as_database_error()
+                .is_some_and(|e| e.is_unique_violation()) =>
+        {
+            rejected("Name already taken")
+        }
         Err(e) => {
             tracing::error!("Failed to update player: {}", e);
             (StatusCode::INTERNAL_SERVER_ERROR, "Failed to update player").into_response()

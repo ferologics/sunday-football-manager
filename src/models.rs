@@ -14,6 +14,9 @@ pub enum Tag {
 }
 
 impl Tag {
+    /// Every tag, in the order the UI lists them
+    pub const ALL: [Tag; 5] = [Tag::Playmaker, Tag::Runner, Tag::Def, Tag::Atk, Tag::Gk];
+
     /// Weight for team balancing (GK has no weight - special handling)
     pub fn weight(self) -> i32 {
         match self {
@@ -50,16 +53,42 @@ impl fmt::Display for Tag {
     }
 }
 
-/// Legacy constant for backwards compatibility with views
-pub const TAG_WEIGHTS: &[(&str, i32)] =
-    &[("PLAYMAKER", 50), ("RUNNER", 40), ("DEF", 20), ("ATK", 10)];
-
 pub const ELO_DEFAULT: f32 = 1200.0;
 pub const ELO_K_FACTOR: f32 = 32.0;
 pub const GD_MULTIPLIER_CAP: f32 = 2.5;
 pub const HANDICAP_PER_PLAYER: f32 = 100.0; // Elo penalty per missing player-equivalent
 pub const MAX_PLAYERS: usize = 14;
 pub const MAX_PER_TEAM: usize = MAX_PLAYERS / 2;
+
+/// What a player row stands for
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[sqlx(type_name = "player_kind", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum PlayerKind {
+    Regular,
+    /// Someone from outside the group (e.g. via Orlikfy)
+    Guest,
+    /// Stand-in for an unknown player: always rated ELO_DEFAULT
+    Placeholder,
+}
+
+impl PlayerKind {
+    pub const ALL: [PlayerKind; 3] = [
+        PlayerKind::Regular,
+        PlayerKind::Guest,
+        PlayerKind::Placeholder,
+    ];
+}
+
+impl fmt::Display for PlayerKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PlayerKind::Regular => write!(f, "regular"),
+            PlayerKind::Guest => write!(f, "guest"),
+            PlayerKind::Placeholder => write!(f, "placeholder"),
+        }
+    }
+}
 
 /// Player from database
 #[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
@@ -68,6 +97,7 @@ pub struct Player {
     pub name: String,
     pub elo: f32,
     pub tags: String,
+    pub kind: PlayerKind,
     pub matches_played: i32,
     pub created_at: DateTime<Utc>,
 }
@@ -95,13 +125,7 @@ pub struct NewPlayer {
     pub name: String,
     pub elo: Option<f32>,
     pub tags: Option<String>,
-}
-
-/// Form data for updating a player
-#[derive(Debug, Deserialize)]
-pub struct UpdatePlayer {
-    pub elo: f32,
-    pub tags: String,
+    pub kind: PlayerKind,
 }
 
 /// Match from database
@@ -152,6 +176,7 @@ mod tests {
             name: "Test".to_string(),
             elo: 1200.0,
             tags: tags.to_string(),
+            kind: PlayerKind::Regular,
             matches_played: 0,
             created_at: Utc::now(),
         }

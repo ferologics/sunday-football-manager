@@ -476,6 +476,7 @@ fn sort_team_for_goal_rotation(team: &[Player]) -> (Vec<Player>, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::PlayerKind;
     use chrono::Utc;
 
     fn make_player(id: i32, name: &str, elo: f32, tags: &str) -> Player {
@@ -484,6 +485,7 @@ mod tests {
             name: name.to_string(),
             elo,
             tags: tags.to_string(),
+            kind: PlayerKind::Regular,
             matches_played: 0,
             created_at: Utc::now(),
         }

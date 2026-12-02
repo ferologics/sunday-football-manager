@@ -40,13 +40,14 @@ Rust web app using Axum, hosted on Render.com with Neon PostgreSQL.
 **Authentication:**
 - Set `AUTH_PASSWORD` env var to enable login
 - If not set, site runs unprotected (for dev)
-- Protects: add/delete players, record results
+- Protects: add/edit/delete players, record results
 - Read-only pages always accessible
 
 **Database:**
 - PostgreSQL via Neon (requires `?sslmode=require`)
 - Migrations in `migrations/` (run automatically on startup)
 - Two tables: `players` and `matches`
+- `players.kind` (Postgres enum `player_kind`): `regular`, `guest` (outside the group, e.g. Orlikfy), `placeholder` (unknown player stand-in)
 
 **Team Balancing Algorithm:**
 - Brute force all C(n, n/2) combinations
@@ -62,3 +63,4 @@ Rust web app using Axum, hosted on Render.com with Neon PostgreSQL.
 - Standard expected score formula
 - Handicap: 100 Elo per missing player-equivalent (for uneven teams/injuries)
 - Participation: injured players get proportional Elo credit (e.g., 50% participation = 50% delta)
+- Placeholders: count toward their team's average Elo, but their own Elo stays at 1200 (delta 0)

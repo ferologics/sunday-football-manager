@@ -31,6 +31,20 @@ Each player can have tags describing their style:
 | **ATK**       | Finisher, good at scoring                  | 10     |
 | **GK**        | Goalkeeper (special handling)              | -      |
 
+### Player Kinds
+
+Each player is one of:
+
+| Kind            | What it means                                                       |
+| --------------- | ------------------------------------------------------------------- |
+| **regular**     | Part of the group                                                   |
+| **guest**       | From outside the group (e.g. via Orlikfy); left out of the Elo chart unless they played the last match |
+| **placeholder** | Stand-in for an unknown player: always rated 1200, never gains or loses Elo, no chart line |
+
+A placeholder counts as a 1200 player when balancing teams and when computing everyone else's Elo change.
+
+On the Roster page, **Edit** changes a player's name, kind and tags.
+
 ### Team Balancing
 
 The app tries every possible way to split players into two teams and picks the "fairest" split.
@@ -110,7 +124,7 @@ just clean   # Clean build artifacts
 
 Set `AUTH_PASSWORD` env var to protect the site. When set:
 - Login form appears in the header
-- Add/delete players requires login
+- Add/edit/delete players requires login
 - Recording match results requires login
 - Viewing pages is always allowed
 
