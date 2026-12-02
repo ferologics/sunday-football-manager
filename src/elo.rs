@@ -104,6 +104,7 @@ mod tests {
             elo,
             tags: String::new(),
             kind: PlayerKind::Regular,
+            aliases: vec![],
             matches_played: 0,
             created_at: Utc::now(),
         }

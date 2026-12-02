@@ -5,7 +5,7 @@ use std::collections::HashMap;
 /// Get all players ordered by Elo (descending)
 pub async fn get_all_players(pool: &PgPool) -> Result<Vec<Player>, sqlx::Error> {
     sqlx::query_as::<_, Player>(
-        "SELECT id, name, elo, tags, kind, matches_played, created_at FROM players ORDER BY elo DESC",
+        "SELECT id, name, elo, tags, kind, aliases, matches_played, created_at FROM players ORDER BY elo DESC",
     )
     .fetch_all(pool)
     .await
@@ -14,7 +14,7 @@ pub async fn get_all_players(pool: &PgPool) -> Result<Vec<Player>, sqlx::Error> 
 /// Get players by IDs
 pub async fn get_players_by_ids(pool: &PgPool, ids: &[i32]) -> Result<Vec<Player>, sqlx::Error> {
     sqlx::query_as::<_, Player>(
-        "SELECT id, name, elo, tags, kind, matches_played, created_at FROM players WHERE id = ANY($1)",
+        "SELECT id, name, elo, tags, kind, aliases, matches_played, created_at FROM players WHERE id = ANY($1)",
     )
     .bind(ids)
     .fetch_all(pool)
@@ -31,7 +31,7 @@ pub async fn create_player(pool: &PgPool, player: &NewPlayer) -> Result<Player, 
 
     sqlx::query_as::<_, Player>(
         "INSERT INTO players (name, elo, tags, kind) VALUES ($1, $2, $3, $4)
-         RETURNING id, name, elo, tags, kind, matches_played, created_at",
+         RETURNING id, name, elo, tags, kind, aliases, matches_played, created_at",
     )
     .bind(&player.name)
     .bind(elo)
@@ -44,33 +44,35 @@ pub async fn create_player(pool: &PgPool, player: &NewPlayer) -> Result<Player, 
 /// Get a player by ID
 pub async fn get_player(pool: &PgPool, id: i32) -> Result<Option<Player>, sqlx::Error> {
     sqlx::query_as::<_, Player>(
-        "SELECT id, name, elo, tags, kind, matches_played, created_at FROM players WHERE id = $1",
+        "SELECT id, name, elo, tags, kind, aliases, matches_played, created_at FROM players WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(pool)
     .await
 }
 
-/// Update a player's name, kind and tags (a placeholder's Elo resets to ELO_DEFAULT)
+/// Update a player's name, kind, tags and aliases (a placeholder's Elo resets to ELO_DEFAULT)
 pub async fn update_player(
     pool: &PgPool,
     id: i32,
     name: &str,
     kind: PlayerKind,
     tags: &str,
+    aliases: &[String],
 ) -> Result<Option<Player>, sqlx::Error> {
     sqlx::query_as::<_, Player>(
         "UPDATE players
-         SET name = $1, kind = $2, tags = $3,
+         SET name = $1, kind = $2, tags = $3, aliases = $6,
              elo = CASE WHEN $2 = 'placeholder' THEN $4 ELSE elo END
          WHERE id = $5
-         RETURNING id, name, elo, tags, kind, matches_played, created_at",
+         RETURNING id, name, elo, tags, kind, aliases, matches_played, created_at",
     )
     .bind(name)
     .bind(kind)
     .bind(tags)
     .bind(ELO_DEFAULT)
     .bind(id)
+    .bind(aliases)
     .fetch_optional(pool)
     .await
 }

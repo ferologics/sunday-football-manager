@@ -52,6 +52,7 @@ Rust web app using Axum, hosted on Render.com with Neon PostgreSQL.
 - Production queries: `just psql-prod` (e.g. `just psql-prod -c "select ..."`). Credentials come from `SFM_NEON_DB_HOST`, `SFM_NEON_DB_USER`, `SFM_NEON_DB_PWD`, never a URL in a file or on the command line
 - Two tables: `players` and `matches`
 - `players.kind` (Postgres enum `player_kind`): `regular`, `guest` (outside the group, e.g. Orlikfy), `placeholder` (unknown player stand-in)
+- `players.aliases` (`TEXT[]`): other names a player signs up under; sign-up matching treats them like names
 
 **Team Balancing Algorithm:**
 - Brute force all C(n, n/2) combinations

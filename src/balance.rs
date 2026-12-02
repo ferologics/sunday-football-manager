@@ -184,6 +184,7 @@ mod tests {
             elo,
             tags: tags.to_string(),
             kind: PlayerKind::Regular,
+            aliases: vec![],
             matches_played: 0,
             created_at: Utc::now(),
         }

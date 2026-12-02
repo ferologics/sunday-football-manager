@@ -119,6 +119,10 @@ fn render_player_row(player: &Player, logged_in: bool) -> Markup {
                 @if player.kind != PlayerKind::Regular {
                     span class="kind-badge" { (player.kind) }
                 }
+                @if !player.aliases.is_empty() {
+                    br;
+                    small class="secondary" { "aka " (player.aliases.join(", ")) }
+                }
             }
             td { (format!("{:.0}", player.elo)) }
             td { (render_tags(&player.tags)) }
@@ -150,12 +154,13 @@ fn render_player_row(player: &Player, logged_in: bool) -> Markup {
     }
 }
 
-/// A roster row with the player's name, kind and tags editable
+/// A roster row with the player's name, aliases, kind and tags editable
 fn render_player_edit_row(player: &Player, error: Option<&str>) -> Markup {
     html! {
         tr id=(format!("player-{}", player.id)) class="edit-row" {
             td {
                 input type="text" name="name" value=(player.name) aria-label="Name";
+                input type="text" name="aliases" value=(player.aliases.join(", ")) placeholder="Aliases, e.g. Kuba" aria-label="Aliases";
                 (kind_select(player.kind, false))
                 @if let Some(error) = error {
                     small class="error" { (error) }
@@ -291,11 +296,13 @@ pub struct NewPlayerForm {
 #[derive(serde::Deserialize)]
 pub struct EditPlayerForm {
     name: String,
+    /// Comma-separated
+    aliases: String,
     kind: PlayerKind,
     tags: Option<Vec<String>>,
 }
 
-/// Update a player's name, kind and tags (htmx endpoint)
+/// Update a player's name, aliases, kind and tags (htmx endpoint)
 pub async fn update_player(
     State(state): State<Arc<AppState>>,
     jar: CookieJar,
@@ -320,6 +327,7 @@ pub async fn update_player(
         name: form.name.trim().to_string(),
         kind: form.kind,
         tags: form.tags.unwrap_or_default().join(","),
+        aliases: parse_aliases(&form.aliases),
         ..player
     };
     let rejected =
@@ -335,6 +343,7 @@ pub async fn update_player(
         &submitted.name,
         submitted.kind,
         &submitted.tags,
+        &submitted.aliases,
     )
     .await
     {
@@ -351,6 +360,21 @@ pub async fn update_player(
             (StatusCode::INTERNAL_SERVER_ERROR, "Failed to update player").into_response()
         }
     }
+}
+
+/// "Kuba, Kuba G" → ["Kuba", "Kuba G"], without blanks or repeats (ignoring case)
+fn parse_aliases(aliases: &str) -> Vec<String> {
+    let mut parsed: Vec<String> = Vec::new();
+    for alias in aliases.split(',').map(str::trim) {
+        if !alias.is_empty()
+            && !parsed
+                .iter()
+                .any(|a| a.to_lowercase() == alias.to_lowercase())
+        {
+            parsed.push(alias.to_string());
+        }
+    }
+    parsed
 }
 
 /// Delete a player (htmx endpoint)

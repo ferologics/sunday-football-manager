@@ -98,6 +98,8 @@ pub struct Player {
     pub elo: f32,
     pub tags: String,
     pub kind: PlayerKind,
+    /// Other names they sign up under ("Kuba" for Jakub Gwarda)
+    pub aliases: Vec<String>,
     pub matches_played: i32,
     pub created_at: DateTime<Utc>,
 }
@@ -177,6 +179,7 @@ mod tests {
             elo: 1200.0,
             tags: tags.to_string(),
             kind: PlayerKind::Regular,
+            aliases: vec![],
             matches_played: 0,
             created_at: Utc::now(),
         }

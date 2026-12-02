@@ -39,7 +39,8 @@ pub struct SignupLine {
 
 /// Resolve every line of a pasted sign-up list against the roster.
 ///
-/// A line fits a player with the same name, or else every player with its first name and a
+/// A player's aliases count as names ("Kuba"), and a one-word alias also goes with their
+/// surname ("Kuba G"). A line fits a player with the same name, or else every player with its first name and a
 /// surname starting with the rest of the line ("Mateusz S", "Mateusz"). Regulars write only
 /// their first name, so when several fit, the guess is the one with the most `recent_games`
 /// (games in the last few matches), then the most games overall. Placeholders never
@@ -55,7 +56,7 @@ pub fn resolve(
     let roster: Vec<(&Player, String)> = players
         .iter()
         .filter(|p| p.kind != PlayerKind::Placeholder)
-        .map(|p| (p, normalize(&p.name)))
+        .flat_map(|p| signup_names(p).into_iter().map(move |name| (p, name)))
         .collect();
 
     let list_lines: Vec<(bool, String)> = list.lines().filter_map(parse_list_line).collect();
@@ -160,10 +161,30 @@ fn fitting_players(
         let recent = recent_games.get(&p.id).copied().unwrap_or(0);
         (Reverse(recent), Reverse(p.matches_played), p.id)
     });
+    // A player can fit through several of their names
+    players.dedup_by_key(|p| p.id);
     Fits {
         ids: players.into_iter().map(|p| p.id).collect(),
         sure,
     }
+}
+
+/// Every name a player can sign up under, normalized: their name, their aliases, and each
+/// one-word alias with their surname ("Kuba" → "kuba gwarda")
+fn signup_names(player: &Player) -> Vec<String> {
+    let name = normalize(&player.name);
+    let surname = name.split_once(' ').map(|(_, surname)| surname.to_string());
+    let mut names = vec![name];
+    for alias in player.aliases.iter().map(|a| normalize(a)) {
+        if alias.is_empty() {
+            continue;
+        }
+        if let (Some(surname), false) = (&surname, alias.contains(' ')) {
+            names.push(format!("{alias} {surname}"));
+        }
+        names.push(alias);
+    }
+    names
 }
 
 /// Whether a list line starts with "3.", "3)", "-", "*" or "•", and the player part after it.
@@ -230,6 +251,7 @@ mod tests {
             elo: 1200.0,
             tags: String::new(),
             kind: PlayerKind::Regular,
+            aliases: vec![],
             matches_played,
             created_at: Utc::now(),
         }
@@ -359,6 +381,29 @@ mod tests {
             Resolution::Guess {
                 player_id: 6,
                 candidates: vec![6]
+            }
+        );
+    }
+
+    #[test]
+    fn aliases_fit_like_names_and_go_with_the_surname() {
+        let mut players = roster();
+        players[5] = Player {
+            name: "Jakub Gwarda".to_string(),
+            aliases: vec!["Kuba".to_string()],
+            ..players[5].clone()
+        };
+
+        let lines = resolve("1. Kuba\n2. Kuba G\n3. Jakub", &players, &HashMap::new());
+
+        assert_eq!(lines[0].resolution, Resolution::Sure(6));
+        assert_eq!(lines[1].resolution, Resolution::Sure(6));
+        // Gwarda is claimed, so a bare "Jakub" goes to the other Jakub
+        assert_eq!(
+            lines[2].resolution,
+            Resolution::Guess {
+                player_id: 7,
+                candidates: vec![7]
             }
         );
     }

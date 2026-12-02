@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+### Added
+
+- **Aliases**: Players can have other names they sign up under ("Kuba" for Jakub Gwarda), set in the roster's Edit row. Sign-up matching treats an alias like a name, and a one-word alias also goes with the surname ("Kuba G")
+
 ## 0.6.0
 
 ### Added

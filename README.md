@@ -23,8 +23,8 @@ A web app for organizing pickup football games. Balances teams fairly and tracks
 
 On the Teams page, paste the sign-up list from the group chat (one player per line, numbered or not). The app checks in the players it names and unchecks everyone else. Each line matches, in order:
 
-1. A player with the same name ("Adrian Bielak", "Kuba")
-2. First name plus the start of the surname ("Mateusz S" → Mateusz Siudek)
+1. A player with the same name or alias ("Adrian Bielak", "Kuba" → Jakub Gwarda)
+2. First name or a one-word alias, plus the start of the surname ("Mateusz S" → Mateusz Siudek, "Kuba G" → Jakub Gwarda)
 3. First name alone ("Mateusz")
 4. A one-word roster name the line starts with ("Filip Madej" → Filip)
 
@@ -58,7 +58,7 @@ Each player is one of:
 
 A placeholder counts as a 1200 player when balancing teams and when computing everyone else's Elo change.
 
-On the Roster page, **Edit** changes a player's name, kind and tags.
+On the Roster page, **Edit** changes a player's name, aliases, kind and tags. Aliases are other names a player signs up under ("Kuba" for Jakub Gwarda, "Seba" for Sebastian Cebula).
 
 ### Team Balancing
 
