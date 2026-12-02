@@ -1,6 +1,6 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for coding agents working in this repository.
 
 ## Commands
 
@@ -36,8 +36,9 @@ Rust web app using Axum, hosted on Render.com with Neon PostgreSQL.
 - `src/views/` - Maud HTML templates for each page
 
 **Environment:**
-- `.env` - Production config (DATABASE_URL, AUTH_PASSWORD)
+- `.env` - Local config, copied from `.env.example` (DATABASE_URL, AUTH_PASSWORD); point it at a dev database
 - `.env.local` - Local overrides (optional, loaded first)
+- Production's config lives in Render's environment, never in a local file
 
 **Authentication:**
 - Set `AUTH_PASSWORD` env var to enable login
