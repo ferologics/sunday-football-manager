@@ -9,6 +9,7 @@ just run      # Run locally (alias: just r)
 just watch    # Run with auto-reload (alias: just w)
 just check    # cargo check + clippy (alias: just c)
 just test     # Run tests
+just psql-prod  # psql into the production DB (SFM_NEON_DB_HOST/USER/PWD from the env)
 just clean    # Clean build artifacts
 ```
 
@@ -46,6 +47,7 @@ Rust web app using Axum, hosted on Render.com with Neon PostgreSQL.
 **Database:**
 - PostgreSQL via Neon (requires `?sslmode=require`)
 - Migrations in `migrations/` (run automatically on startup)
+- Production queries: `just psql-prod` (e.g. `just psql-prod -c "select ..."`). Credentials come from `SFM_NEON_DB_HOST`, `SFM_NEON_DB_USER`, `SFM_NEON_DB_PWD`, never a URL in a file or on the command line
 - Two tables: `players` and `matches`
 - `players.kind` (Postgres enum `player_kind`): `regular`, `guest` (outside the group, e.g. Orlikfy), `placeholder` (unknown player stand-in)
 

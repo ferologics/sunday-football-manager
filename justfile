@@ -33,6 +33,11 @@ docker-build:
 docker-run:
   docker run -p 8000:8000 --env-file .env football-manager
 
+# psql into the production database (needs SFM_NEON_DB_HOST/USER/PWD in the env)
+[positional-arguments]
+psql-prod *ARGS:
+  PGHOST="$SFM_NEON_DB_HOST" PGUSER="$SFM_NEON_DB_USER" PGPASSWORD="$SFM_NEON_DB_PWD" psql "dbname=neondb sslmode=require" "$@"
+
 # Create and push a git tag from Cargo.toml version, triggering GH release
 release:
   #!/usr/bin/env bash
